@@ -142,6 +142,9 @@ public class CancelOrderHandlerTests
         public Task<ProductDto?> GetByIdAsync(int id, CancellationToken ct) => throw new NotSupportedException();
         public Task<List<ProductDto>> GetRelatedAsync(int type, int excludeId, CancellationToken ct) => throw new NotSupportedException();
         public Task<PagedResult<ProductDto>> SearchAsync(string[] keywords, PageRequest paging, CancellationToken ct) => throw new NotSupportedException();
+        public Task<AdminProductDto?> GetAdminByIdAsync(int id, CancellationToken ct) => throw new NotSupportedException();
+        public Task<Product?> GetForUpdateAsync(int id, CancellationToken ct) => throw new NotSupportedException();
+        public Task<bool> TryAdjustStockAsync(int id, int delta, int modifiedBy, CancellationToken ct) => throw new NotSupportedException();
     }
 
     private sealed class FakeUnitOfWork : IUnitOfWork

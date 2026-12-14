@@ -458,6 +458,10 @@ namespace Konbini.Api.Features.Common.Persistence.Migrations
                         .HasColumnType("character varying(500)")
                         .HasColumnName("image_url");
 
+                    b.Property<bool>("IsListed")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_listed");
+
                     b.Property<int?>("ModifiedBy")
                         .HasColumnType("integer")
                         .HasColumnName("modified_by");
