@@ -512,7 +512,10 @@ public class ProductEndpoints : IEndpoint
 |---|---|---|
 | Products | `GET /api/products?type=&ids=&page=&pageSize=` | 商品列表（type=0 為全部），分頁；`ids` 重複帶（`ids=1&ids=2`）時只取這些商品（購物車校正用） |
 | | `GET /api/products/{id}` | 商品明細 + 同類推薦 |
-| | `GET /api/admin/products?page=&pageSize=` 🛠️ | 後台：商品與庫存一覽，分頁 |
+| | `GET /api/admin/products?page=&pageSize=` 🛠️ | 後台：商品與庫存一覽，分頁；下架的商品也列出 |
+| | `POST /api/admin/products/{id}/stock-adjustments` 🛠️ | 後台：調整庫存，body 是增減量 `{ "delta": 20 }`；調整後超出 0–999 回 409 |
+| | `PUT /api/admin/products/{id}/listing` 🛠️ | 後台：上架；已上架也回 204 |
+| | `DELETE /api/admin/products/{id}/listing` 🛠️ | 後台：下架，前台看不到、不能下單；已下架也回 204 |
 | Orders | `GET /api/orders?page=&pageSize=` 🔒 | 訂單列表，分頁 |
 | | `GET /api/orders/{id}` 🔒 | 訂單明細；不是自己的訂單回 404 |
 | | `POST /api/orders` 🔒 | 建立訂單 |

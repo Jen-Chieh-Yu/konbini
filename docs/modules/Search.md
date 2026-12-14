@@ -22,7 +22,7 @@
   NUL 字元（`\u0000`）也當成分隔字元：PostgreSQL 不接受 NUL，略過而不回錯誤。
 - 重複的關鍵字不分大小寫只算一次。去重後最多取前 10 個（`SearchProductsHandler.MaxKeywords`），
   每個最多 50 字元（`MaxKeywordLength`）；超過的截斷，不回錯誤。
-- 比對商品名稱，部分符合即可，不分大小寫（PostgreSQL `ILIKE`）。
+- 比對商品名稱，部分符合即可，不分大小寫（PostgreSQL `ILIKE`）。已下架、已軟刪除的商品搜尋不到。
   `%`、`_`、`\` 當成一般字元，不是萬用字元。
 - 關鍵字只有空白時，回傳空結果（`items` 為空、`totalCount` 為 0），不是錯誤。
 - 結果依商品 Id 由小到大排序，分頁規則見 [模組總覽「共同規則」](README.md#2-模組關係)；
