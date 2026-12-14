@@ -322,6 +322,14 @@ open http://localhost:8080
 收信畫面在 `http://localhost:8026`（只綁本機；開發環境的 8025 可以同時開著），註冊後的驗證信也在這裡。
 驗證信中的連結預設指向 `http://localhost:8080`，部署機用其他網址或埠時在 `.env` 設 `APP_CLIENT_BASE_URL`。
 本機演練用原始碼建置，映像標籤為 `0.0.0-local`。部署 CI 產出的發行版映像見 `docs/deployment.md`。
+`--build` 會沿用本機已有的基底映像；.NET 或 nginx 有安全性更新時，先更新基底映像，再執行上面的指令：
+
+```bash
+docker pull mcr.microsoft.com/dotnet/aspnet:10.0
+docker pull nginx:alpine
+```
+
+不用 `build --pull`：它只影響那一次建置，之後的 `--build` 又會用回本機的舊映像。
 
 ---
 
