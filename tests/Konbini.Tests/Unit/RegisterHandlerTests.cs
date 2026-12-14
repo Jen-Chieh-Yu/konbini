@@ -130,7 +130,7 @@ public class RegisterHandlerTests
         var result = await Handle(ValidRequest() with { Email = EmailOfLength(User.EmailMaxLength + 1) }, uow);
 
         Assert.Equal(ErrorType.Validation, result.Error?.Type);
-        Assert.Contains("email", result.Error!.Errors.Keys);
+        Assert.Equal(EmailPolicy.TooLongMessage, result.Error!.Errors["email"]);
         Assert.Equal(0, uow.SaveCount);
     }
 
@@ -243,6 +243,10 @@ public class RegisterHandlerTests
             SaveCount++;
             return Task.CompletedTask;
         }
+
+        // 這個用例不開明確的交易
+        public Task<IUnitOfWorkTransaction> BeginTransactionAsync(CancellationToken ct) =>
+            throw new NotSupportedException();
     }
 
     private sealed class FakePasswordHasher : IPasswordHasher
@@ -267,5 +271,6 @@ public class RegisterHandlerTests
         public Task<User?> GetByEmailAsync(string email, CancellationToken ct) => throw new NotSupportedException();
         public Task<User?> GetByIdAsync(int id, CancellationToken ct) => throw new NotSupportedException();
         public Task<UserDto?> GetProfileAsync(int id, CancellationToken ct) => throw new NotSupportedException();
+        public Task<UserRole?> GetRoleAsync(int id, CancellationToken ct) => throw new NotSupportedException();
     }
 }

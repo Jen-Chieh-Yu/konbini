@@ -17,8 +17,9 @@
 | 登出 | 會員 | 沒有（前端清除 token） | header 的「登出」（`App.vue`） |
 | 取得目前使用者 | 會員 | `GET /api/auth/me` 🔒 | 沒有畫面；`App.vue` 啟動時呼叫 |
 | 修改密碼 | 會員 | `PUT /api/auth/password` 🔒 | 沒有畫面（前端 `AuthService.changePassword` 已寫好，但沒有地方呼叫） |
+| 進入後台 | 管理員 | 各模組的 `/api/admin/...` 🛠️（目前只有 [Products](Products.md) 的商品一覽） | header 的「後台」→ `/admin`（`layouts/AdminLayout.vue`） |
 
-🔒 = 需要 JWT，沒有或失效時回 401。
+🔒 = 需要 JWT，沒有或失效時回 401。🛠️ = 只有管理員，不是管理員時回 403。
 後端：[AuthEndpoints.cs](../../src/Konbini.Api/Features/Auth/Endpoints/AuthEndpoints.cs)、
 [Commands/](../../src/Konbini.Api/Features/Auth/Commands/)、
 [PasswordPolicy.cs](../../src/Konbini.Api/Features/Auth/Models/PasswordPolicy.cs)、
@@ -93,13 +94,13 @@ flowchart TD
 | `lastName` | 必填 | 請輸入姓氏 | 請輸入姓氏 |
 | `firstName` | 必填 | 請輸入名字 | 請輸入名字 |
 | `name` | 姓＋名合計不超過 100 個字元（`User.NameMaxLength`） | 姓名合計不可超過 100 個字元 | （不檢查） |
-| `email` | 必填 | 請填寫Email | 請輸入 Email |
-| `email` | 不超過 254 個字元（`User.EmailMaxLength`） | Email不可超過 254 個字元 | （不檢查） |
-| `email` | 格式：`名稱@網域.後綴`，不可有空白、只能有一個 `@` | Email格式不正確 | Email 格式不正確 |
-| `email` | 沒有被註冊過（轉小寫、去前後空白後比對） | 此Email已註冊過 | （不檢查） |
+| `email` | 必填 | 請輸入 Email | 請輸入 Email |
+| `email` | 不超過 254 個字元（`User.EmailMaxLength`） | Email 不可超過 254 個字元 | （不檢查） |
+| `email` | 格式：`名稱@網域.後綴`，不可有空白、只能有一個 `@` | Email 格式不正確 | Email 格式不正確 |
+| `email` | 沒有被註冊過（轉小寫、去前後空白後比對） | 此 Email 已註冊過 | （不檢查） |
 | `password` | 見下方「密碼規則」 | 見下方 | 請輸入密碼；密碼還不符合規則：{不符合的條件，以「、」分隔} |
 | `confirmPassword` | 與密碼相同 | 密碼與確認密碼不一致，請重新輸入 | 請再輸入一次密碼；密碼與確認密碼不一致，請重新輸入 |
-| `phoneNumber` | 必填 | 請填寫手機號碼 | 請輸入手機號碼 |
+| `phoneNumber` | 必填 | 請輸入手機號碼 | 請輸入手機號碼 |
 | `phoneNumber` | `09` 開頭、共 10 碼數字 | 手機號碼格式不正確 | 手機號碼為 09 開頭共 10 碼 |
 | `birthday` | 年、月、日都要選（後端以 0 表示沒選） | 請選擇完整的出生年月日 | 請選擇年／請選擇月／請選擇日（key 為 `year`、`month`、`day`） |
 | `birthday` | 日期要存在（例：沒有 2 月 30 日）；沒有年份範圍 | 出生日期不正確 | （日選單依年月列出天數，選不到不存在的日期） |
@@ -108,11 +109,13 @@ flowchart TD
 
 - 姓、名、手機去前後空白後儲存，姓名存成「姓＋名」直接相連；Email 轉小寫、去前後空白後儲存；
   密碼只存雜湊值（`PasswordHasher`）。
-- 兩個請求同時用同一個 Email 註冊時，後到的那個由資料庫的唯一索引擋下，同樣回「此Email已註冊過」。
+- 兩個請求同時用同一個 Email 註冊時，後到的那個由資料庫的唯一索引擋下，同樣回「此 Email 已註冊過」。
 - 已軟刪除帳號的 Email 不能再註冊（[CLAUDE.md §3](../../CLAUDE.md#3-資料與機密)「稽核欄位與 EF Migrations」）。
 - 成功回 204，沒有內容；失敗回 400 ProblemDetails，`errors` 列出每個不符合的欄位（[api-conventions「回應格式」](../api-conventions.md#回應格式)）。
 - 新帳號是「未驗證」（`email_verified_on` 是 null），寫入後寄出驗證信（見下方「Email 驗證」）。
   寄不出去時帳號照樣建立、照樣回 204，API 記 error log；使用者在「驗證信已寄出」頁重寄。
+
+Email 的必填、長度與格式由 `EmailPolicy` 檢查，註冊、重寄驗證信、忘記密碼共用，訊息相同。
 
 ### 密碼規則（`PasswordPolicy`）
 
@@ -177,7 +180,8 @@ flowchart TD
 | 情況 | 狀態碼 | 回應 |
 |---|---|---|
 | Email 是空的 | 400 | `email`：請輸入 Email |
-| 超過 254 個字元，或格式不對 | 400 | `email`：Email 格式不正確 |
+| 超過 254 個字元 | 400 | `email`：Email 不可超過 254 個字元 |
+| 格式不對 | 400 | `email`：Email 格式不正確 |
 | 帳號不存在、已經驗證、距離上一封不到 **60 秒**（`EmailVerificationToken.ResendCooldown`） | 204 | 沒有內容，不寄信 |
 | 其他：舊的未使用 token 全部刪除，產生新的並寄出 | 204 | 沒有內容 |
 | 寄不出去（SMTP 連不上、超過 10 秒） | 500 | `title`：伺服器發生錯誤，請稍後再試。 |
@@ -196,7 +200,8 @@ flowchart TD
 | 情況 | 狀態碼 | 回應 |
 |---|---|---|
 | Email 是空的 | 400 | `email`：請輸入 Email |
-| 超過 254 個字元，或格式不對 | 400 | `email`：Email 格式不正確 |
+| 超過 254 個字元 | 400 | `email`：Email 不可超過 254 個字元 |
+| 格式不對 | 400 | `email`：Email 格式不正確 |
 | 帳號不存在（含已軟刪除）、距離上一封不到 **60 秒**（`PasswordResetToken.ResendCooldown`，和驗證信分開計算） | 204 | 沒有內容，不寄信 |
 | 其他（包含還沒完成 Email 驗證的帳號）：舊的未使用 token 全部刪除，產生新的並寄出 | 204 | 沒有內容 |
 | 寄不出去（SMTP 連不上、超過 10 秒） | 500 | `title`：伺服器發生錯誤，請稍後再試。 |
@@ -223,7 +228,25 @@ flowchart TD
 
 ### 目前使用者
 
-- `GET /api/auth/me` 回傳 `{ id, name, email, phone }`；token 有效但使用者已不存在時回 404，`general`：找不到使用者。
+- `GET /api/auth/me` 回傳 `{ id, name, email, phone, role }`；token 有效但使用者已不存在時回 404，`general`：找不到使用者。
+  登入的回應 `user` 也有 `role`。
+
+### 角色與管理員
+
+- 角色只有兩種：`customer`（顧客）與 `admin`（管理員）。註冊的帳號都是顧客，既有帳號在加欄位時也是顧客。
+- **第一個管理員**：設定 `Admin:Email`（`.env` 的 `ADMIN_EMAIL`），API 啟動時把這個帳號設為管理員。
+  - 帳號要先從畫面註冊、完成 Email 驗證；還沒註冊或還沒驗證時略過並記 warning，下一次啟動 API 才會設定。
+  - 只升不降：改掉或清空 `Admin:Email` 不會撤銷原本的管理員；角色沒有到期日。
+  - 沒有改角色的 API 與畫面；要撤銷管理員只能改資料庫。
+- **後台的權限**：`/api/admin/...` 的端點都要管理員。角色每次從資料庫查，不放在 token 裡，所以撤銷管理員後馬上生效。
+
+  | 情況 | 狀態碼 | 回應 |
+  |---|---|---|
+  | 沒有 token、token 失效 | 401 | 沒有內容 |
+  | 已登入，不是管理員（含帳號已軟刪除） | 403 | `general`：沒有權限執行這個操作 |
+  | 管理員 | 依各端點 | — |
+
+- 規則與理由見 [DD-AUT-004](decisions/Auth.md)。
 
 ### 修改密碼
 
@@ -279,7 +302,10 @@ flowchart TD
 - **token 保存**：存在 localStorage（鍵 `konbini.token`），每個 API 請求自動帶上。
 - **啟動時**：有 token 就呼叫 `/api/auth/me` 取使用者資料。回 404 就登出；網路錯誤或 500 保留 token。
 - **登出**：只清掉瀏覽器的 token 與使用者資料，沒有呼叫 API；購物車不受影響。
-- **header**：有 token 時顯示「登出」，沒有時顯示「登入」；頁尾在沒有 token 時顯示「建立帳號」。
+- **header**：有 token 時顯示「登出」，沒有時顯示「登入」；頁尾在沒有 token 時顯示「建立帳號」。管理員多一個「後台」，連到 `/admin`。
+- **後台（`/admin`）**：未登入時導向登入頁，登入後回到原本的頁面；已登入但不是管理員時提示「這個頁面只有管理員能使用」並導回首頁。
+  重新整理後台頁面時，先等 `/api/auth/me` 回來才判斷角色；連不上 API 時提示「暫時無法確認帳號權限，請稍後再試」並導回首頁（保留 token）。後台用自己的版面（工具列有「回前台」「登出」），不顯示前台的 header 與 footer。
+  畫面開著時被取消管理員，下一次請求回 403，畫面顯示「沒有權限查看」與「回前台」。
 
 ## 尚未實作
 

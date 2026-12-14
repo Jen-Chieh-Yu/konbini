@@ -108,6 +108,10 @@ public class ChangePasswordHandlerTests
             SaveCount++;
             return Task.CompletedTask;
         }
+
+        // 這個用例不開明確的交易
+        public Task<IUnitOfWorkTransaction> BeginTransactionAsync(CancellationToken ct) =>
+            throw new NotSupportedException();
     }
 
     private sealed class FakePasswordHasher(bool verifyResult) : IPasswordHasher
@@ -125,5 +129,6 @@ public class ChangePasswordHandlerTests
         public void Add(User user) => throw new NotSupportedException();
         public Task<User?> GetByEmailAsync(string email, CancellationToken ct) => throw new NotSupportedException();
         public Task<UserDto?> GetProfileAsync(int id, CancellationToken ct) => throw new NotSupportedException();
+        public Task<UserRole?> GetRoleAsync(int id, CancellationToken ct) => throw new NotSupportedException();
     }
 }

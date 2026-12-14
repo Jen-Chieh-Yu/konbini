@@ -94,6 +94,8 @@ Endpoint → Command/Query → Handler → Service → Repository
   `Features/{Feature}/Errors/{Feature}Errors.cs`，Handler 只寫 `return AuthErrors.InvalidCredentials;`，
   測試用 `Assert.Same` 比對，不比對訊息字串。訊息帶參數的寫成方法（`OrderErrors.ProductsNotFound(ids)`）。
 - 欄位格式的檢查（必填、長度、格式）不收進錯誤目錄：訊息寫在 Handler 的檢查旁邊，彙整進 errors 字典一次回傳。
+  同一條檢查有 2 個以上的用例時，規則和訊息一起抽到 `Features/{Feature}/Models/{X}Policy.cs`，回傳 `string?`（null 表示通過），
+  訊息公開成常數讓測試比對（例：`EmailPolicy`、`PasswordPolicy`）。
 
   | ErrorType    | 狀態碼 | 用在 |
   | ------------ | ------ | ---- |
@@ -101,7 +103,7 @@ Endpoint → Command/Query → Handler → Service → Repository
   | Unauthorized | 401    | 身分驗證失敗（登入的帳號或密碼錯誤）。已登入的操作不要用：前端收到 401 會當成 token 失效而登出，所以改密碼的「目前密碼錯誤」回 400 |
   | Forbidden    | 403    | 已確認身分，但不允許這個操作（登入時密碼正確、但帳號尚未完成 Email 驗證） |
   | NotFound     | 404    | 網址指到的資源不存在，或不屬於目前使用者 |
-  | Conflict     | 409    | 與目前的資料狀態衝突，例如重複下單、庫存不足（目前沒有用例） |
+  | Conflict     | 409    | 與目前的資料狀態衝突，例如重複下單、庫存不足（目前的用例：下單的庫存不足、取消已經取消的訂單） |
 
 - Endpoint 失敗時一律 `result.Error.ToProblem()`（`Common/Web/ErrorResults.cs`），
   成功分支各自明寫（`Results.Ok`、`Results.Created`、`Results.NoContent`），OpenAPI 用 `.ProducesProblem(狀態碼)` 標註。
@@ -140,6 +142,8 @@ Endpoint → Command/Query → Handler → Service → Repository
   （`address` 對應 cityCode／districtCode，`birthday` 對應 year／month／day，`name` 對應 lastName／firstName），
   不屬於特定欄位的錯誤用 "general"。
 - 錯誤訊息是給使用者看的，用繁體中文。
+  必填寫「請輸入 X」（下拉選單寫「請選擇 X」），和前端 rules 的說法相同；中英文之間加半形空格（見 ui-guidelines「中文排版」）。
+  下單的欄位還是「請填寫…」，見 CLAUDE.md §6。
 - 不要把例外堆疊或 SQL 訊息放進回應。
 - 全域例外處理集中在一處，不要在每個 Endpoint 各寫 try-catch；
   未預期例外回 500、title「伺服器發生錯誤，請稍後再試。」；
@@ -167,6 +171,7 @@ Endpoint → Command/Query → Handler → Service → Repository
 
 - 對外只傳 Request / Response 型別，絕對不要回傳 EF Core 的 Entity。
 - 輸入輸出分開：CreateOrderRequest / OrderDto（回應型別以 Dto 結尾）。
+- 狀態列舉在 API 回傳小寫字串（例：訂單的 `status`：`pending`、`cancelled`），在 enum 上掛 `JsonStringEnumConverter<T>`、每個值用 `JsonStringEnumMemberName` 指定名稱；資料庫照樣存整數（見 `docs/database-design.md`「欄位型別」）。不設全域的 converter：其他整數欄位維持 `NumberHandling = Strict`。
 - Response 型別與使用案例放在同一個功能資料夾內，
   不要建一個全專案共用的巨大 DTO 資料夾。
 - Query 端可以直接在 Repository 內用 Select 投影成 Response，
@@ -219,14 +224,18 @@ Endpoint → Command/Query → Handler → Service → Repository
 ## 認證授權
 
 - 使用 JWT Bearer Token。
-- Token 內容只放必要的識別資訊（使用者 id、角色）。
-  不要放個人資料、email 全文、或任何敏感欄位。
-
-  > 現況：token 只有使用者 id（`sub`），還沒有角色。
+- Token 內容只放使用者 id（`sub`）。
+  不要放個人資料、email 全文、角色或任何敏感欄位。
+  角色不放 token：放進去的話，降權要等 token 過期（8 小時）才生效；需要角色的端點每次從資料庫查（CLAUDE.md §5）。
 - 涉及使用者資料的端點，一律從 token 的 claims 取得使用者身分。
   絕不接受前端傳來的 userId 或 customerId 作為身分依據。
-- 授權檢查用 endpoint 上的 RequireAuthorization（需要角色時再定義 policy，目前沒有任何 policy），
-  不要在 Handler 裡零散地判斷角色字串。
+- 授權檢查用 endpoint 上的 RequireAuthorization，不要在 Handler 裡零散地判斷角色。
+  需要角色的端點用 policy：目前只有 `Admin`（`Common/Auth/AdminAuthorization.cs`），
+  由 `AdminAuthorizationHandler` 查資料庫的 `users.role`。
+- 後台的路由一律在 `/api/admin/{資源}` 底下，用 `MapAdminGroup` 開 route group（一次掛好前綴與 Admin policy），
+  程式碼放在各自的 feature、和前台寫在同一支 `XxxEndpoints.cs`。`AdminEndpointPolicyTests` 會檢查每個 `/api/admin` 端點都掛了 policy。
+- 不是管理員時回 403 ProblemDetails（`general`：沒有權限執行這個操作），未登入回 401。
+  policy 在查資源之前就擋下，不會洩漏資源是否存在，所以不用改成 404。
 - 資源層級的擁有權檢查（這張訂單是不是這個人的）放在 Handler，
   policy 擋不住這種情況。查不到或不屬於該使用者時回 404 而非 403，
   避免洩漏資源是否存在。

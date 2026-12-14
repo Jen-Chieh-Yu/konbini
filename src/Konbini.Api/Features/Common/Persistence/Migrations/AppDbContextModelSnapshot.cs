@@ -243,6 +243,10 @@ namespace Konbini.Api.Features.Common.Persistence.Migrations
                         .HasColumnType("character varying(20)")
                         .HasColumnName("phone");
 
+                    b.Property<short>("Role")
+                        .HasColumnType("smallint")
+                        .HasColumnName("role");
+
                     b.Property<short>("Status")
                         .HasColumnType("smallint")
                         .HasColumnName("status");
@@ -265,6 +269,10 @@ namespace Konbini.Api.Features.Common.Persistence.Migrations
                         .HasColumnName("id");
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime?>("CancelledOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("cancelled_on");
 
                     b.Property<int>("CityCode")
                         .HasColumnType("integer")
@@ -320,6 +328,10 @@ namespace Konbini.Api.Features.Common.Persistence.Migrations
                     b.Property<DateTime>("ModifiedOn")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("modified_on");
+
+                    b.Property<short>("OrderStatus")
+                        .HasColumnType("smallint")
+                        .HasColumnName("order_status");
 
                     b.Property<short>("Status")
                         .HasColumnType("smallint")
@@ -468,6 +480,10 @@ namespace Konbini.Api.Features.Common.Persistence.Migrations
                         .HasColumnType("smallint")
                         .HasColumnName("status");
 
+                    b.Property<int>("Stock")
+                        .HasColumnType("integer")
+                        .HasColumnName("stock");
+
                     b.Property<int>("Type")
                         .HasColumnType("integer")
                         .HasColumnName("type");
@@ -481,7 +497,10 @@ namespace Konbini.Api.Features.Common.Persistence.Migrations
                     b.HasIndex("Type")
                         .HasDatabaseName("ix_products_type");
 
-                    b.ToTable("products", (string)null);
+                    b.ToTable("products", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_products_stock", "stock >= 0");
+                        });
                 });
 
             modelBuilder.Entity("Konbini.Api.Features.Auth.Models.EmailVerificationToken", b =>
