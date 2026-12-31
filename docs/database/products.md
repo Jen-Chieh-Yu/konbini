@@ -36,6 +36,7 @@ erDiagram
 | Price | 單價 | `price` |  | integer | 是 |  | 新台幣整數 |
 | ImageUrl | 圖片網址 | `image_url` |  | character varying(500) |  |  |  |
 | Stock | 庫存 | `stock` |  | integer | 是 |  | 下單時扣除，不可小於 0 |
+| IsListed | 是否上架 | `is_listed` |  | boolean | 是 |  | false 為下架：前台查不到、不能下單 |
 | CreatedOn | 建立時間 | `created_on` |  | timestamp with time zone | 是 |  | UTC |
 | CreatedBy | 建立者 | `created_by` |  | integer |  |  | 會員編號；null 表示沒有登入身分，例：註冊、種子資料 |
 | ModifiedOn | 最後修改時間 | `modified_on` |  | timestamp with time zone | 是 |  | UTC |

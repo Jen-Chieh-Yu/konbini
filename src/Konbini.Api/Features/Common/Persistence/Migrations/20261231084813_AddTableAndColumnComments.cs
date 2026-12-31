@@ -53,6 +53,15 @@ namespace Konbini.Api.Features.Common.Persistence.Migrations
                 oldClrType: typeof(short),
                 oldType: "smallint");
 
+            migrationBuilder.AlterColumn<short>(
+                name: "role",
+                table: "users",
+                type: "smallint",
+                nullable: false,
+                comment: "角色（1 顧客、2 管理員）",
+                oldClrType: typeof(short),
+                oldType: "smallint");
+
             migrationBuilder.AlterColumn<string>(
                 name: "phone",
                 table: "users",
@@ -232,6 +241,15 @@ namespace Konbini.Api.Features.Common.Persistence.Migrations
                 oldClrType: typeof(int),
                 oldType: "integer",
                 oldNullable: true);
+
+            migrationBuilder.AlterColumn<bool>(
+                name: "is_listed",
+                table: "products",
+                type: "boolean",
+                nullable: false,
+                comment: "是否上架（false 為下架：前台查不到、不能下單）",
+                oldClrType: typeof(bool),
+                oldType: "boolean");
 
             migrationBuilder.AlterColumn<string>(
                 name: "image_url",
@@ -421,6 +439,15 @@ namespace Konbini.Api.Features.Common.Persistence.Migrations
                 oldClrType: typeof(short),
                 oldType: "smallint");
 
+            migrationBuilder.AlterColumn<short>(
+                name: "order_status",
+                table: "orders",
+                type: "smallint",
+                nullable: false,
+                comment: "訂單狀態（1 處理中、9 已取消；和共用欄位 status 是兩件事）",
+                oldClrType: typeof(short),
+                oldType: "smallint");
+
             migrationBuilder.AlterColumn<DateTime>(
                 name: "modified_on",
                 table: "orders",
@@ -539,6 +566,16 @@ namespace Konbini.Api.Features.Common.Persistence.Migrations
                 comment: "縣市代碼",
                 oldClrType: typeof(int),
                 oldType: "integer");
+
+            migrationBuilder.AlterColumn<DateTime>(
+                name: "cancelled_on",
+                table: "orders",
+                type: "timestamp with time zone",
+                nullable: true,
+                comment: "取消時間（UTC；null 表示沒有取消）",
+                oldClrType: typeof(DateTime),
+                oldType: "timestamp with time zone",
+                oldNullable: true);
 
             migrationBuilder.AlterColumn<int>(
                 name: "id",
@@ -870,6 +907,15 @@ namespace Konbini.Api.Features.Common.Persistence.Migrations
                 oldType: "smallint",
                 oldComment: "狀態（1 正常、9 已刪除；兼作軟刪除）");
 
+            migrationBuilder.AlterColumn<short>(
+                name: "role",
+                table: "users",
+                type: "smallint",
+                nullable: false,
+                oldClrType: typeof(short),
+                oldType: "smallint",
+                oldComment: "角色（1 顧客、2 管理員）");
+
             migrationBuilder.AlterColumn<string>(
                 name: "phone",
                 table: "users",
@@ -1049,6 +1095,15 @@ namespace Konbini.Api.Features.Common.Persistence.Migrations
                 oldType: "integer",
                 oldNullable: true,
                 oldComment: "最後修改者（會員編號；null 表示沒有登入身分）");
+
+            migrationBuilder.AlterColumn<bool>(
+                name: "is_listed",
+                table: "products",
+                type: "boolean",
+                nullable: false,
+                oldClrType: typeof(bool),
+                oldType: "boolean",
+                oldComment: "是否上架（false 為下架：前台查不到、不能下單）");
 
             migrationBuilder.AlterColumn<string>(
                 name: "image_url",
@@ -1238,6 +1293,15 @@ namespace Konbini.Api.Features.Common.Persistence.Migrations
                 oldType: "smallint",
                 oldComment: "狀態（1 正常、9 已刪除；兼作軟刪除）");
 
+            migrationBuilder.AlterColumn<short>(
+                name: "order_status",
+                table: "orders",
+                type: "smallint",
+                nullable: false,
+                oldClrType: typeof(short),
+                oldType: "smallint",
+                oldComment: "訂單狀態（1 處理中、9 已取消；和共用欄位 status 是兩件事）");
+
             migrationBuilder.AlterColumn<DateTime>(
                 name: "modified_on",
                 table: "orders",
@@ -1356,6 +1420,16 @@ namespace Konbini.Api.Features.Common.Persistence.Migrations
                 oldClrType: typeof(int),
                 oldType: "integer",
                 oldComment: "縣市代碼");
+
+            migrationBuilder.AlterColumn<DateTime>(
+                name: "cancelled_on",
+                table: "orders",
+                type: "timestamp with time zone",
+                nullable: true,
+                oldClrType: typeof(DateTime),
+                oldType: "timestamp with time zone",
+                oldNullable: true,
+                oldComment: "取消時間（UTC；null 表示沒有取消）");
 
             migrationBuilder.AlterColumn<int>(
                 name: "id",

@@ -22,6 +22,7 @@ public class ProductConfiguration : IEntityTypeConfiguration<Product>
         builder.Property(p => p.Price).HasComment("單價（新台幣整數）");
         builder.Property(p => p.ImageUrl).HasMaxLength(500).HasComment("圖片網址");
         builder.Property(p => p.Stock).HasComment("庫存（下單時扣除，不可小於 0）");
+        builder.Property(p => p.IsListed).HasComment("是否上架（false 為下架：前台查不到、不能下單）");
         builder.HasIndex(p => p.Type);
         builder.HasIndex(p => p.Status);
 

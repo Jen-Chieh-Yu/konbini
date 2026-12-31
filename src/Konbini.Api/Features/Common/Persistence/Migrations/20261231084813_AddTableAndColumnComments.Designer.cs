@@ -12,7 +12,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Konbini.Api.Features.Common.Persistence.Migrations
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261119064736_AddTableAndColumnComments")]
+    [Migration("20261231084813_AddTableAndColumnComments")]
     partial class AddTableAndColumnComments
     {
         /// <inheritdoc />
@@ -20,7 +20,7 @@ namespace Konbini.Api.Features.Common.Persistence.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.15")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -294,6 +294,11 @@ namespace Konbini.Api.Features.Common.Persistence.Migrations
                         .HasColumnName("phone")
                         .HasComment("電話");
 
+                    b.Property<short>("Role")
+                        .HasColumnType("smallint")
+                        .HasColumnName("role")
+                        .HasComment("角色（1 顧客、2 管理員）");
+
                     b.Property<short>("Status")
                         .HasColumnType("smallint")
                         .HasColumnName("status")
@@ -321,6 +326,11 @@ namespace Konbini.Api.Features.Common.Persistence.Migrations
                         .HasComment("訂單編號");
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime?>("CancelledOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("cancelled_on")
+                        .HasComment("取消時間（UTC；null 表示沒有取消）");
 
                     b.Property<int>("CityCode")
                         .HasColumnType("integer")
@@ -388,6 +398,11 @@ namespace Konbini.Api.Features.Common.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("modified_on")
                         .HasComment("最後修改時間（UTC）");
+
+                    b.Property<short>("OrderStatus")
+                        .HasColumnType("smallint")
+                        .HasColumnName("order_status")
+                        .HasComment("訂單狀態（1 處理中、9 已取消；和共用欄位 status 是兩件事）");
 
                     b.Property<short>("Status")
                         .HasColumnType("smallint")
@@ -541,6 +556,11 @@ namespace Konbini.Api.Features.Common.Persistence.Migrations
                         .HasColumnType("character varying(500)")
                         .HasColumnName("image_url")
                         .HasComment("圖片網址");
+
+                    b.Property<bool>("IsListed")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_listed")
+                        .HasComment("是否上架（false 為下架：前台查不到、不能下單）");
 
                     b.Property<int?>("ModifiedBy")
                         .HasColumnType("integer")

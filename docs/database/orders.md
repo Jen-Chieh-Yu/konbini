@@ -61,6 +61,8 @@ erDiagram
 | StreetAddress | 地址 | `street_address` |  | character varying(200) | 是 |  | 不含縣市、行政區 |
 | DeliveryAddress | 寄送地址 | `delivery_address` |  | character varying(300) | 是 |  | 縣市＋行政區＋地址，下單當時的快照 |
 | Memo | 備註 | `memo` |  | character varying(500) |  |  |  |
+| OrderStatus | 訂單狀態 | `order_status` |  | smallint | 是 |  | 1 處理中、9 已取消；和共用欄位 status 是兩件事 |
+| CancelledOn | 取消時間 | `cancelled_on` |  | timestamp with time zone |  |  | UTC；null 表示沒有取消 |
 | CreatedOn | 建立時間 | `created_on` |  | timestamp with time zone | 是 | 有 | UTC |
 | CreatedBy | 建立者 | `created_by` |  | integer |  |  | 會員編號；null 表示沒有登入身分，例：註冊、種子資料 |
 | ModifiedOn | 最後修改時間 | `modified_on` |  | timestamp with time zone | 是 |  | UTC |

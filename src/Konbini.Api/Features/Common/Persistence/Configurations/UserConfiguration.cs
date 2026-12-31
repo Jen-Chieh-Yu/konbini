@@ -18,6 +18,7 @@ public class UserConfiguration : IEntityTypeConfiguration<User>
         builder.Property(u => u.Birthday).HasComment("生日");
         builder.Property(u => u.Phone).HasMaxLength(20).HasComment("電話");
         builder.Property(u => u.EmailVerifiedOn).HasComment("Email 驗證完成時間（UTC；null 表示尚未驗證，不能登入）");
+        builder.Property(u => u.Role).HasComment("角色（1 顧客、2 管理員）");
         builder.HasIndex(u => u.Email).IsUnique();
         builder.HasQueryFilter(u => u.Status != EntityStatus.Deleted);
     }

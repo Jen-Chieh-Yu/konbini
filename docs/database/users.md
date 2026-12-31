@@ -49,6 +49,7 @@ erDiagram
 | Birthday | 生日 | `birthday` |  | date |  |  |  |
 | Phone | 電話 | `phone` |  | character varying(20) |  |  |  |
 | EmailVerifiedOn | Email 驗證完成時間 | `email_verified_on` |  | timestamp with time zone |  |  | UTC；null 表示尚未驗證，不能登入 |
+| Role | 角色 | `role` |  | smallint | 是 |  | 1 顧客、2 管理員 |
 | CreatedOn | 建立時間 | `created_on` |  | timestamp with time zone | 是 |  | UTC |
 | CreatedBy | 建立者 | `created_by` |  | integer |  |  | 會員編號；null 表示沒有登入身分，例：註冊、種子資料 |
 | ModifiedOn | 最後修改時間 | `modified_on` |  | timestamp with time zone | 是 |  | UTC |

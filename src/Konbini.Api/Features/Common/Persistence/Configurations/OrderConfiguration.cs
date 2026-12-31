@@ -26,6 +26,8 @@ public class OrderConfiguration : IEntityTypeConfiguration<Order>
         builder.Property(o => o.DeliveryAddress).HasMaxLength(300).IsRequired()
             .HasComment("寄送地址（縣市＋行政區＋地址，下單當時的快照）");
         builder.Property(o => o.Memo).HasMaxLength(Order.MemoMaxLength).HasComment("備註");
+        builder.Property(o => o.OrderStatus).HasComment("訂單狀態（1 處理中、9 已取消；和共用欄位 status 是兩件事）");
+        builder.Property(o => o.CancelledOn).HasComment("取消時間（UTC；null 表示沒有取消）");
         builder.HasIndex(o => o.UserId);
         builder.HasIndex(o => o.CreatedOn);
         builder.HasQueryFilter(o => o.Status != EntityStatus.Deleted);
