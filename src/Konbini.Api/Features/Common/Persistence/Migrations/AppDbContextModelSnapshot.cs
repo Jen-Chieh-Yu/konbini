@@ -291,6 +291,10 @@ namespace Konbini.Api.Features.Common.Persistence.Migrations
                         .HasColumnName("phone")
                         .HasComment("電話");
 
+                    b.Property<short>("Role")
+                        .HasColumnType("smallint")
+                        .HasColumnName("role");
+
                     b.Property<short>("Status")
                         .HasColumnType("smallint")
                         .HasColumnName("status")
@@ -318,6 +322,10 @@ namespace Konbini.Api.Features.Common.Persistence.Migrations
                         .HasComment("訂單編號");
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime?>("CancelledOn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("cancelled_on");
 
                     b.Property<int>("CityCode")
                         .HasColumnType("integer")
@@ -385,6 +393,10 @@ namespace Konbini.Api.Features.Common.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("modified_on")
                         .HasComment("最後修改時間（UTC）");
+
+                    b.Property<short>("OrderStatus")
+                        .HasColumnType("smallint")
+                        .HasColumnName("order_status");
 
                     b.Property<short>("Status")
                         .HasColumnType("smallint")

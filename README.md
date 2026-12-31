@@ -244,6 +244,9 @@ gh auth login
 > API 只在啟動時讀一次，改了 `.env` 要重新啟動（`dotnet watch` 按 Ctrl+R）。
 > 終端機或 Rider 設定的同名環境變數（例 `Jwt__Secret`）會蓋過 `.env`。
 
+> **第一個管理員**：在 `.env` 設 `ADMIN_EMAIL`，從畫面用這個 Email 註冊並完成驗證（信在 `http://localhost:8025`），
+> 再重新啟動 API，這個帳號就是管理員，header 會出現「後台」（`/admin`）。只升不降：改掉 `ADMIN_EMAIL` 不會撤銷原本的管理員。
+
 > **之前用過 user-secrets 的機器**（2026-11-12 之前）：API 已經不讀 user-secrets，留著也不會生效。
 > 要清掉的話執行 `dotnet user-secrets clear --id konbini-api`。
 
@@ -319,6 +322,14 @@ open http://localhost:8080
 收信畫面在 `http://localhost:8026`（只綁本機；開發環境的 8025 可以同時開著），註冊後的驗證信也在這裡。
 驗證信中的連結預設指向 `http://localhost:8080`，部署機用其他網址或埠時在 `.env` 設 `APP_CLIENT_BASE_URL`。
 本機演練用原始碼建置，映像標籤為 `0.0.0-local`。部署 CI 產出的發行版映像見 `docs/deployment.md`。
+`--build` 會沿用本機已有的基底映像；.NET 或 nginx 有安全性更新時，先更新基底映像，再執行上面的指令：
+
+```bash
+docker pull mcr.microsoft.com/dotnet/aspnet:10.0
+docker pull nginx:alpine
+```
+
+不用 `build --pull`：它只影響那一次建置，之後的 `--build` 又會用回本機的舊映像。
 
 ---
 
@@ -511,11 +522,13 @@ public class ProductEndpoints : IEndpoint
 
 | Feature | 路由 | 說明 |
 |---|---|---|
-| Products | `GET /api/products?type=&page=&pageSize=` | 商品列表（type=0 為全部），分頁 |
+| Products | `GET /api/products?type=&ids=&page=&pageSize=` | 商品列表（type=0 為全部），分頁；`ids` 重複帶（`ids=1&ids=2`）時只取這些商品（購物車校正用） |
 | | `GET /api/products/{id}` | 商品明細 + 同類推薦 |
+| | `GET /api/admin/products?page=&pageSize=` 🛠️ | 後台：商品與庫存一覽，分頁 |
 | Orders | `GET /api/orders?page=&pageSize=` 🔒 | 訂單列表，分頁 |
 | | `GET /api/orders/{id}` 🔒 | 訂單明細；不是自己的訂單回 404 |
 | | `POST /api/orders` 🔒 | 建立訂單 |
+| | `POST /api/orders/{id}/cancel` 🔒 | 取消訂單；只有處理中的訂單能取消，會歸還庫存；已取消回 409 |
 | Auth | `POST /api/auth/register` | 註冊 |
 | | `POST /api/auth/login` | 登入，回傳 JWT（要帶驗證碼；未完成 Email 驗證回 403） |
 | | `POST /api/auth/email-verifications` | 以驗證信中的 token 完成 Email 驗證 |
@@ -531,7 +544,7 @@ public class ProductEndpoints : IEndpoint
 | Health | `GET /health` | 健康檢查（含資料庫連線；容器 healthcheck 亦打此端點） |
 | AppInfo | `GET /api/version` | 執行中的版號與 commit（不需登入；本機建置為 `0.0.0-dev`） |
 
-🔒 = 需要 JWT。完整規格見 Scalar（開發模式）：`http://localhost:5214/scalar`
+🔒 = 需要 JWT。🛠️ = 只有管理員（未登入 401、不是管理員 403）。完整規格見 Scalar（開發模式）：`http://localhost:5214/scalar`
 登入要帶 `X-Captcha-Id`、`X-Captcha-Answer` 兩個 header；開發環境的 `X-Captcha-Answer` 填 `KONBI` 一律通過，
 可以不帶 id（`appsettings.Development.json` 的 `Captcha:DevelopmentAnswer`）。
 購物車沒有後端路由——狀態在前端 Pinia，見「Feature 內部結構」的說明。

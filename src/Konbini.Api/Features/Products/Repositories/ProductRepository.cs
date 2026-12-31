@@ -12,7 +12,8 @@ public record ProductSnapshot(int Id, string Name, int Price, string? ImageUrl, 
 public interface IProductRepository : IRepository
 {
     /// <param name="type">商品類別；0 = 全部</param>
-    Task<PagedResult<ProductDto>> GetListAsync(int type, PageRequest paging, CancellationToken ct);
+    /// <param name="ids">只取這些 Id 的商品；空集合 = 不限。和 type 同時給時兩個條件都要符合。</param>
+    Task<PagedResult<ProductDto>> GetListAsync(int type, IReadOnlyCollection<int> ids, PageRequest paging, CancellationToken ct);
 
     Task<ProductDto?> GetByIdAsync(int id, CancellationToken ct);
 
@@ -21,6 +22,9 @@ public interface IProductRepository : IRepository
 
     /// <summary>多關鍵字 OR 搜尋，任一命中即符合。</summary>
     Task<PagedResult<ProductDto>> SearchAsync(string[] keywords, PageRequest paging, CancellationToken ct);
+
+    /// <summary>後台的商品一覽，依 Id 排序；已軟刪除的商品不列出。</summary>
+    Task<PagedResult<AdminProductDto>> GetAdminListAsync(PageRequest paging, CancellationToken ct);
 
     /// <summary>依 Id 取商品快照（下單計價、檢查庫存用）；查無的 Id 不在結果內。</summary>
     Task<Dictionary<int, ProductSnapshot>> GetSnapshotsAsync(IReadOnlyCollection<int> ids, CancellationToken ct);
@@ -31,6 +35,13 @@ public interface IProductRepository : IRepository
     /// </summary>
     /// <param name="modifiedBy">異動者的使用者 Id；ExecuteUpdate 不經過 AuditInterceptor，要自己傳。</param>
     Task<bool> TryDeductStockAsync(int id, int quantity, int? modifiedBy, CancellationToken ct);
+
+    /// <summary>
+    /// 把件數加回庫存（取消訂單）。已軟刪除的商品也加回去：庫存是實際收回的貨，商品之後恢復上架時件數才正確。
+    /// 立即執行（ExecuteUpdate）：要和訂單狀態一起成立時，呼叫端先開 IUnitOfWork 的交易。
+    /// </summary>
+    /// <param name="modifiedBy">異動者的使用者 Id；ExecuteUpdate 不經過 AuditInterceptor，要自己傳。</param>
+    Task RestockAsync(int id, int quantity, int? modifiedBy, CancellationToken ct);
 }
 
 public sealed class ProductRepository(AppDbContext db) : IProductRepository
@@ -40,18 +51,34 @@ public sealed class ProductRepository(AppDbContext db) : IProductRepository
     private static readonly Expression<Func<Product, ProductDto>> ToDto =
         p => new ProductDto(p.Id, p.Type, p.Name, p.Price, p.ImageUrl, p.Stock);
 
-    public async Task<PagedResult<ProductDto>> GetListAsync(int type, PageRequest paging, CancellationToken ct)
-        => await db.Products.AsNoTracking()
-            .Where(p => type == 0 || p.Type == type)
+    public async Task<PagedResult<ProductDto>> GetListAsync(
+        int type, IReadOnlyCollection<int> ids, PageRequest paging, CancellationToken ct)
+    {
+        var query = db.Products.AsNoTracking().Where(p => type == 0 || p.Type == type);
+        // 沒給 Id 時不加條件，SQL 裡才不會多出一段永遠成立的 ANY(@ids)；
+        // 軟刪除的商品由 HasQueryFilter 排除，和查不到的 Id 一樣不在結果內
+        if (ids.Count > 0)
+        {
+            query = query.Where(p => ids.Contains(p.Id));
+        }
+
+        return await query
             .OrderBy(p => p.Id)
             .Select(ToDto)
             .ToPagedResultAsync(paging, ct);
+    }
 
     public async Task<ProductDto?> GetByIdAsync(int id, CancellationToken ct)
         => await db.Products.AsNoTracking()
             .Where(p => p.Id == id)
             .Select(ToDto)
             .FirstOrDefaultAsync(ct);
+
+    public async Task<PagedResult<AdminProductDto>> GetAdminListAsync(PageRequest paging, CancellationToken ct)
+        => await db.Products.AsNoTracking()
+            .OrderBy(p => p.Id)
+            .Select(p => new AdminProductDto(p.Id, p.Type, p.Name, p.Price, p.Stock, p.ModifiedOn))
+            .ToPagedResultAsync(paging, ct);
 
     public async Task<List<ProductDto>> GetRelatedAsync(int type, int excludeId, CancellationToken ct)
         => await db.Products.AsNoTracking()
@@ -106,5 +133,16 @@ public sealed class ProductRepository(AppDbContext db) : IProductRepository
                 .SetProperty(p => p.ModifiedOn, now)
                 .SetProperty(p => p.ModifiedBy, modifiedBy), ct);
         return affected == 1;
+    }
+
+    public async Task RestockAsync(int id, int quantity, int? modifiedBy, CancellationToken ct)
+    {
+        var now = DateTime.UtcNow;
+        await db.Products.IgnoreQueryFilters()
+            .Where(p => p.Id == id)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(p => p.Stock, p => p.Stock + quantity)
+                .SetProperty(p => p.ModifiedOn, now)
+                .SetProperty(p => p.ModifiedBy, modifiedBy), ct);
     }
 }

@@ -20,6 +20,9 @@
     <PackageReference Include="EFCore.NamingConventions" Version="10.0.*" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.*" PrivateAssets="all" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.*" />
+    <!-- 程式沒有直接使用：JwtBearer 間接帶入的 10.0.2 有已知弱點（GHSA-jhxf-6qff-p2jg），直接參考才會換成修正版。
+         JwtBearer 帶入的版本到 10.0.16 以上時可以移除 -->
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.*" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.*" />
     <PackageReference Include="Microsoft.Extensions.Diagnostics.HealthChecks.EntityFrameworkCore" Version="10.0.*" />
     <PackageReference Include="Scalar.AspNetCore" Version="2.*" />
