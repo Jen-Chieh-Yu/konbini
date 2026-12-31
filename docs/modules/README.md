@@ -1,6 +1,6 @@
 # 業務模組總覽
 
-更新日期：2026-11-20。新增模組、模組之間多了呼叫關係時，同步更新本文件。
+更新日期：2026-11-25。新增模組、模組之間多了呼叫關係時，同步更新本文件。
 
 這組文件記錄**各模組現有程式的實際行為**：誰能做什麼、規則與錯誤訊息原文、流程、對應的 API 與畫面。
 
@@ -32,7 +32,7 @@ AppInfo（`GET /api/version`）只回傳版號與 commit，沒有業務規則，
 
 | 使用方 → 被使用方 | 做法 |
 |---|---|
-| Orders → Products | 下單時以 `IProductRepository.GetSnapshotsAsync` 取商品名稱、現價、圖片、庫存，寫進訂單明細當快照；再以 `TryDeductStockAsync` 扣庫存（條件式更新） |
+| Orders → Products | 下單時以 `IProductRepository.GetSnapshotsAsync` 取商品名稱、現價、圖片、庫存與是否停售，寫進訂單明細當快照；再以 `TryDeductStockAsync` 扣庫存（條件式更新）；取消訂單時以 `RestockAsync` 歸還 |
 | Orders → Addresses | 下單時以 `IAddressRepository` 檢查縣市與行政區代碼，並組出寄送地址文字 |
 | Search → Products | 搜尋沒有自己的資料表，查詢寫在 `ProductRepository.SearchAsync`，回傳 Products 的 `ProductDto` |
 | Cart → Orders | 前端結帳頁把購物車的商品 Id 與數量送進 `POST /api/orders`；價格不送 |
@@ -50,6 +50,8 @@ AppInfo（`GET /api/version`）只回傳版號與 commit，沒有業務規則，
   `errors` 的 key 對應欄位名稱，訊息是繁體中文
   （[api-conventions「回應格式」](../api-conventions.md#回應格式)）。
 - **軟刪除**：商品、訂單、使用者被標成刪除（`Status = Deleted`）後，所有查詢都看不到；目前沒有任何刪除功能。
+- **下架**：商品另有上架、下架（`is_listed`），和軟刪除分開。下架的商品前台（列表、明細、相關商品、搜尋、購物車校正）都看不到、不能下單，
+  後台照常列出（見 [Products「上下架」](Products.md#上下架)）。
 
 ## 3. 主流程：從逛商品到訂單
 

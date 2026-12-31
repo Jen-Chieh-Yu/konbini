@@ -551,6 +551,10 @@ namespace Konbini.Api.Features.Common.Persistence.Migrations
                         .HasColumnName("image_url")
                         .HasComment("圖片網址");
 
+                    b.Property<bool>("IsListed")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_listed");
+
                     b.Property<int?>("ModifiedBy")
                         .HasColumnType("integer")
                         .HasColumnName("modified_by")

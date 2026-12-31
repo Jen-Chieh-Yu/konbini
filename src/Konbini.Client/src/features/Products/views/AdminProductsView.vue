@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { isAxiosError } from 'axios'
 import { ProductService } from '../api/services/ProductService'
@@ -10,6 +10,7 @@ import AppStatePanel from '@shared/components/AppStatePanel.vue'
 import { useRoutePage } from '@shared/composables/useRoutePage'
 import { LOW_STOCK_THRESHOLD, categoryName, formatMoney } from '@shared/constants/catalog'
 import { formatDateTime } from '@shared/utils/formatDateTime'
+import StockAdjustDialog from '../components/StockAdjustDialog.vue'
 
 const route = useRoute()
 const { page, goToPage, redirectIfPastLastPage } = useRoutePage()
@@ -17,8 +18,19 @@ const result = ref<PagedResult<AdminProductDTO> | null>(null)
 /** forbidden：畫面開著時被取消了管理員（後端回 403）；error：連線或伺服器問題，可以重試 */
 const status = ref<'loading' | 'ready' | 'error' | 'forbidden'>('loading')
 
-async function load() {
-  status.value = 'loading'
+/** 正在上架或下架的商品 Id：那一列的按鈕轉圈，不能重複送出 */
+const listingBusyId = ref<number | null>(null)
+
+/** 調整庫存的對話框；商品從列表取，列表重新載入後對話框裡的件數也跟著更新 */
+const adjustingId = ref<number | null>(null)
+const adjustOpen = ref(false)
+const adjusting = computed(
+  () => result.value?.items.find((p) => p.id === adjustingId.value) ?? null,
+)
+
+/** showLoading=false：操作後重新載入時不換成轉圈，畫面不閃動 */
+async function load(showLoading = true) {
+  if (showLoading) status.value = 'loading'
   try {
     const data = await ProductService.getAdminProducts(page.value)
     if (redirectIfPastLastPage(data)) return
@@ -36,6 +48,48 @@ function stockTag(stock: number) {
   return null
 }
 
+function openAdjust(product: AdminProductDTO) {
+  adjustingId.value = product.id
+  adjustOpen.value = true
+}
+
+/** 調整成功：用回傳的那一列換掉，不必整頁重新載入 */
+function onAdjusted(updated: AdminProductDTO) {
+  if (!result.value) return
+  result.value.items = result.value.items.map((p) => (p.id === updated.id ? updated : p))
+  ElMessage.success(`「${updated.name}」的庫存已調整為 ${updated.stock} 件`)
+}
+
+async function setListing(product: AdminProductDTO, listed: boolean) {
+  if (!listed) {
+    // 下架會影響正在購物的顧客，先確認；上架不會，直接執行
+    const confirmed = await ElMessageBox.confirm(
+      `確定要下架「${product.name}」嗎？前台會看不到這項商品，購物車裡有這項商品的顧客也要先移除才能結帳。`,
+      '下架商品',
+      { type: 'warning', confirmButtonText: '下架', cancelButtonText: '保留上架' },
+    )
+      .then(() => true)
+      .catch(() => false)
+    if (!confirmed) return
+  }
+
+  listingBusyId.value = product.id
+  try {
+    await ProductService.setListing(product.id, listed)
+    ElMessage.success(listed ? `已上架「${product.name}」` : `已下架「${product.name}」`)
+  } catch (e) {
+    // 403（不再是管理員）由重新載入顯示沒有權限；404 等顯示後端的訊息
+    const message = isAxiosError<{ errors?: Record<string, string> }>(e)
+      ? e.response?.data?.errors?.general
+      : undefined
+    ElMessage.error(message ?? (listed ? '上架失敗，請稍後再試' : '下架失敗，請稍後再試'))
+  } finally {
+    listingBusyId.value = null
+  }
+  // 成功或失敗都重新載入，畫面才是伺服器上的狀態
+  await load(false)
+}
+
 // 離開本頁時 query 也會變，要擋掉，否則會多發一次請求
 watch(
   () => route.query.page,
@@ -48,7 +102,9 @@ onMounted(load)
 
 <template>
   <h2 class="title">商品與庫存</h2>
-  <p class="lead">庫存在下單時扣除、取消訂單時歸還，目前還不能從後台調整。</p>
+  <p class="lead">
+    庫存在下單時扣除、取消訂單時歸還；進貨或盤點時用「調整庫存」增減。下架的商品前台看不到，也不能下單。
+  </p>
 
   <div v-if="status === 'loading'" v-loading="true" class="loading" aria-busy="true" />
   <AppStatePanel
@@ -63,7 +119,7 @@ onMounted(load)
     title="暫時看不到商品"
     description="連線好像出了點問題，稍等一下再試試看。"
   >
-    <el-button type="primary" plain @click="load">重新載入</el-button>
+    <el-button type="primary" plain @click="load()">重新載入</el-button>
   </AppStatePanel>
   <AppStatePanel
     v-else-if="!result?.items.length"
@@ -71,14 +127,23 @@ onMounted(load)
     description="商品由種子資料匯入：資料庫裡完全沒有商品時，重新啟動 API 就會匯入。"
   />
   <template v-else>
-    <!-- md 以下改用卡片列表，不讓表格橫向捲動（docs/ui-guidelines.md「RWD」）：
-         表格欄寬合計約 680px，加上 200px 的左側選單，992px 以上才放得下 -->
+    <!-- lg 以下改用卡片列表，不讓表格橫向捲動（docs/ui-guidelines.md「RWD」）：
+         表格欄寬合計約 890px，加上 200px 的左側選單，1200px 以上才放得下 -->
     <el-table :data="result.items" row-key="id" class="wide-only">
       <el-table-column prop="id" label="ID" width="64" />
       <el-table-column label="分類" width="72">
         <template #default="{ row }">{{ categoryName(row.type) }}</template>
       </el-table-column>
-      <el-table-column prop="name" label="品名" min-width="160" />
+      <el-table-column label="品名" min-width="180">
+        <template #default="{ row }">
+          <span class="name-cell">
+            <span>{{ row.name }}</span>
+            <el-tag v-if="!row.isListed" class="unlisted" size="small" disable-transitions>
+              已下架
+            </el-tag>
+          </span>
+        </template>
+      </el-table-column>
       <el-table-column label="價格" width="100" align="right">
         <template #default="{ row }">
           <span class="kb-num">NT$ {{ formatMoney(row.price) }}</span>
@@ -97,6 +162,18 @@ onMounted(load)
       <el-table-column label="最後異動" width="140">
         <template #default="{ row }">{{ formatDateTime(row.modifiedAt) }}</template>
       </el-table-column>
+      <el-table-column label="操作" width="190">
+        <template #default="{ row }">
+          <el-button size="small" @click="openAdjust(row as AdminProductDTO)">調整庫存</el-button>
+          <el-button
+            size="small"
+            :loading="listingBusyId === row.id"
+            @click="setListing(row as AdminProductDTO, !row.isListed)"
+          >
+            {{ row.isListed ? '下架' : '上架' }}
+          </el-button>
+        </template>
+      </el-table-column>
     </el-table>
 
     <ul class="cards narrow-only">
@@ -104,6 +181,9 @@ onMounted(load)
         <p class="card-head">
           <span class="kb-num">#{{ p.id }}</span>
           <span>{{ categoryName(p.type) }}</span>
+          <el-tag v-if="!p.isListed" class="unlisted" size="small" disable-transitions>
+            已下架
+          </el-tag>
         </p>
         <p class="card-name">{{ p.name }}</p>
         <dl class="card-meta">
@@ -125,11 +205,24 @@ onMounted(load)
             <dd>{{ formatDateTime(p.modifiedAt) }}</dd>
           </div>
         </dl>
+        <div class="card-actions">
+          <el-button @click="openAdjust(p)">調整庫存</el-button>
+          <el-button :loading="listingBusyId === p.id" @click="setListing(p, !p.isListed)">
+            {{ p.isListed ? '下架' : '上架' }}
+          </el-button>
+        </div>
       </li>
     </ul>
 
     <AppPagination :result="result" @change="goToPage" />
   </template>
+
+  <StockAdjustDialog
+    v-model="adjustOpen"
+    :product="adjusting"
+    @adjusted="onAdjusted"
+    @stale="load(false)"
+  />
 </template>
 
 <style scoped>
@@ -144,10 +237,17 @@ onMounted(load)
 .loading {
   min-height: 320px;
 }
-.stock {
+.stock,
+.name-cell {
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;
+}
+/* 不用 el-tag 的 info 灰：文字對比不到 4.5:1（同 OrderStatusTag 的已取消） */
+.unlisted {
+  background-color: var(--kb-surface);
+  color: var(--kb-muted);
+  border-color: var(--kb-line-strong);
 }
 
 .cards {
@@ -167,6 +267,7 @@ onMounted(load)
 .card-head {
   margin: 0;
   display: flex;
+  align-items: center;
   gap: 0.6rem;
   font-size: 0.75rem;
   color: var(--kb-muted);
@@ -189,12 +290,21 @@ onMounted(load)
 .card-meta dd {
   margin: 0;
 }
+.card-actions {
+  margin-top: 0.7rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.card-actions .el-button {
+  margin: 0;
+}
 
-/* 斷點沿用 Element Plus 的 md（992）：比 sm 寬，因為左側選單占掉 200px */
+/* 斷點用 Element Plus 的 lg（1200）：左側選單占掉 200px，加上操作欄後表格要約 890px */
 .narrow-only {
   display: none;
 }
-@media (max-width: 991px) {
+@media (max-width: 1199px) {
   .wide-only {
     display: none;
   }

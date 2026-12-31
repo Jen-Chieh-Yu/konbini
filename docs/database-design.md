@@ -98,6 +98,18 @@ order_items 的快照欄位：product_name、unit_price、image_url（下單當�
   程式寫錯時資料庫也存不進負數。
 - 加欄位的 Migration 把既有商品填成 100；新資料庫由種子資料（`products.csv` 的 `Stock` 欄）給值。
 - 扣庫存的寫法見下方「交易」；規則與理由見 docs/modules/decisions/Orders.md DD-ORD-002。
+- 後台調整庫存同樣用條件式更新（`WHERE stock + @delta BETWEEN 0 AND 999`），上限 999 只寫在程式（`Product.MaxStock`）：
+  取消訂單歸還的是實際收回的貨，可以超過 999，所以不加上限的檢查約束。
+
+## 上下架
+
+- products.is_listed（boolean NOT NULL）：是否上架。加欄位的 Migration 把既有商品填成 true；工具產生的預設值是 false，要手動改。
+- 和共用欄位的 status（軟刪除）分開：下架是暫時不賣、後台看得到、隨時能重新上架；軟刪除是當作不存在。
+  用 status 兼下架的話，後台每個查詢都得 `IgnoreQueryFilters()`，連真正刪除的也一起撈出來。
+- products 的兩個 query filter 都具名（EF Core 10）：`Product.SoftDeleteFilter`（status）與 `Product.ListedFilter`（is_listed）。
+  前台的查詢、扣庫存照常套用兩個；後台用 `IgnoreQueryFilters([Product.ListedFilter])` 只略過上架的那一個；
+  下單讀商品快照時兩個都略過，才讀得到停售商品的品名。
+- 規則與理由見 docs/modules/decisions/Products.md DD-PRD-001。
 
 ## 訂單狀態
 

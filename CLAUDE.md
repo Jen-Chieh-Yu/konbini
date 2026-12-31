@@ -291,6 +291,7 @@ Rider 2024.3 以上、.NET SDK 9.0.200 以上（本專案 `global.json` 為 10.0
 - **`CreatedBy`／`ModifiedBy` 可為 null、沒有外鍵**：註冊與種子資料沒有登入身分；
   稽核紀錄不該因為使用者資料異動而受牽連。
 - **軟刪除用 `HasQueryFilter`**：新查詢不會忘記過濾，例外才用 `IgnoreQueryFilters`。
+  商品另有「只留上架中」的 filter，兩個都具名（EF Core 10），後台只略過上架的那一個（2026-11-25，見 `docs/database-design.md`「上下架」）。
 - **API 的 `createdAt` 不改名**：`CreatedOn` 是資料庫與 Entity 的命名，改 API 只是多一次破壞性變更。
 - **啟動時自動套用 Migration**：單一 API 實例、不正式上線，不需要獨立的遷移步驟。
 
@@ -634,7 +635,7 @@ Squash 後本機 `git branch -d` 認不出已合併，要確認無差異後改�
 | ~~庫存欄位與扣庫存交易~~ | 已實施（2026-11-18）：`products.stock`＋檢查約束，下單以條件式 UPDATE 扣庫存、和建立訂單同一個交易，庫存不足回 409；前端顯示售完與剩餘件數。理由見 §3「扣庫存用條件式 UPDATE」，業務規則見 `docs/modules/decisions/Orders.md` DD-ORD-002 |
 | ~~CI 強化（build 步驟 pipefail、觸發分支補 refactor/docs/chore、v* 成品 amd64+arm64 matrix）~~ | 已實施（2026-09-01）：另含 PR 移除 paths-ignore、前端 npm audit（僅提醒）、測試失敗上傳 trx 報告 |
 | ~~「先查再寫」的唯一索引競態改回友善 400（Register 重複 email 等）~~ | 已實施（2026-11-06）：`UnitOfWork` 把唯一索引違反翻譯成 `UniqueConstraintViolationException`，Handler 接住後回欄位錯誤；目前只有 `users.email` 一個唯一索引 |
-| 套件弱點掃描改 `on: schedule` 定期執行 | 若開始在意弱點的時效性——手動觸發依賴「想起來」，排程不會忘 |
+| ~~套件弱點掃描改 `on: schedule` 定期執行~~ | 已實施（2026-12-14）：`vulnerability-scan.yml` 每週一掃描，有弱點就讓 job 失敗，由 GitHub 內建通知寄信（收信設定見 README「每週套件弱點掃描」）。起因是 `Microsoft.Bcl.Cryptography` 的弱點（#60）：NuGet 間接依賴沒有 Dependabot Pull Request，只有 CI 印出警告。所以 NuGet 任何等級都失敗，npm 只有 High 以上才失敗，其餘交給 Dependabot。`ci.yml` 的掃描維持只提醒：新弱點和當下的 Pull Request 無關，不該擋住合併。不接 SMTP：不必多管一組機密。放棄的東西：沒有忽略清單，等上游修正期間每週都會寄信；公開 repo 60 天沒有活動時排程會自動停用，要手動重新啟用 |
 | ~~`v*` 標籤產出部署成品~~ | 已實施（2026-08-31）：package job 於 `v*` 標籤建映像、`docker save` 上傳 artifact。警告統計與套件弱點掃描亦已加入（`::warning` 註解 + Step Summary，僅提醒不阻擋）。2026-11-02 擴充為半自動發行（見上方） |
 | DDD 分層拆成多專案（Domain／Application／Infrastructure／Api，同一個 `.slnx`；測試專案對應拆分） | 出現兩種以上的狀態轉換，而且有不同的操作者時（例：會員取消、後台出貨）（2026-11-19 改寫）。現在不拆的理由見 §2「為什麼是單一專案」；feature 切片讓搬遷是機械性工作（2026-11-03 記錄）。2026-11-18 導入扣庫存時評估：規則只有一個條件式 UPDATE，判斷依據還不夠。2026-11-19 導入訂單狀態時評估：只有「處理中 → 已取消」一種轉換，判斷必須寫在條件式 UPDATE 的 Where 才擋得住同時取消，放進 Entity 方法會有兩份規則；搬資料夾也會和進行中的分支衝突，要拆時獨立一支 `refactor` Pull Request（見 `docs/modules/decisions/Orders.md` DD-ORD-003） |
 | Endpoint 改經 ISender ＋ pipeline behavior（理由與前置工作見 §2「為什麼 Endpoint 直接注入 handler」） | 出現第一個要套用到所有用例的橫切需求（例：稽核欄位導入後記錄操作者），且 endpoint filter 不夠用。會改到全部 Endpoints 檔，不與分頁、長度驗證等同批檔案的分支並行（2026-11-04 記錄）。前置工作完成一半（2026-11-12）：Result 已收斂成泛型；command 帶出結果型別的 `ICommand<TResult>` 尚未做 |
@@ -652,7 +653,7 @@ Squash 後本機 `git branch -d` 認不出已合併，要確認無差異後改�
 | ~~忘記密碼~~ | 已實施（2026-11-16）：申請 `POST /api/auth/password-reset-emails`、重設 `POST /api/auth/password-resets`；token 另開 `password_reset_tokens`，效期 30 分鐘、只能用一次，產生與雜湊抽成和 Email 驗證共用的 `SecureToken`。回應一致（帳號不存在、冷卻 60 秒內都回 204），畫面列出剛送出的 Email 讓使用者自己核對；重設後不自動登入、寄通知信，已發出的 JWT 不作廢（見上方 refresh token）。業務規則與理由見 `docs/modules/decisions/Auth.md` DD-AUT-002 |
 | ~~圖形驗證碼~~ | 已實施（2026-11-18）：只保護登入（開工時使用者決定，原本計畫先保護會寄信的端點）。SkiaSharp 自己產生圖片，字形用線段自己畫、不嵌入字型；答案存在記憶體，2 分鐘內有效、只能送出一次；檢查放 `CaptchaEndpointFilter`（§2 提到的 endpoint filter 的第一個使用者）。開發環境的固定答案 `KONBI`（`Captcha:DevelopmentAnswer`，其他環境設了就啟動失敗）。映像只帶目標架構的原生檔（§4）。業務規則與理由見 `docs/modules/decisions/Auth.md` DD-AUT-003。註冊、重寄驗證信、忘記密碼仍然沒有驗證碼，要加時端點加 `.RequireCaptcha()`、畫面加 `CaptchaInput` |
 | ~~角色與後台權限~~ | 已實施（2026-11-20）：`users.role`（顧客、管理員）、`Admin` policy 每次查資料庫、`ADMIN_EMAIL` 在啟動時設定第一個管理員、`/admin` 後台版面與唯讀的商品與庫存一覽（`GET /api/admin/products`）。理由見 §5「角色與後台權限」，業務規則見 `docs/modules/decisions/Auth.md` DD-AUT-004 |
-| 後台：補庫存與上下架 | 接在角色與後台權限之後；由誰處理待決定（2026-11-19 記錄）。已定的規則：庫存上限 999；用增減量加條件式 UPDATE（`0 ≤ stock + delta ≤ 999`），不做「設定絕對值」（會蓋掉同時間的下單）。建議：下架另設 `products.is_listed`，和軟刪除分開（`status` 是每張表共用的稽核欄位，同 `OrderStatus` 的做法）；下單遇到下架商品回 409「下列商品已停售：品名」；有下架後不提供刪除商品。不做改價、改名，會讓「購物車價格與現價不同步」真的發生，要先做那一項或同一支做 |
+| ~~後台：補庫存與上下架~~ | 已實施（2026-11-25）：`POST /api/admin/products/{id}/stock-adjustments` 以增減量加條件式 UPDATE 調整（調整後 0–999，取消訂單歸還不受限）；`PUT`／`DELETE /api/admin/products/{id}/listing` 上下架，`products.is_listed` 和軟刪除分開，用具名 query filter；下單遇到已下架或已刪除的商品回 409「下列商品已停售：品名」；有下架後不提供刪除商品。庫存異動不另外記錄，只靠 `modified_on`／`modified_by`。業務規則見 `docs/modules/decisions/Products.md` DD-PRD-001。不做改價、改名 |
 | 後台：出貨與完成 | 接在角色與後台權限之後（2026-11-19 記錄）。狀態：Pending 1、Shipped 3、Completed 5、Cancelled 9；出貨、完成只有管理員，取消是本人或管理員，已出貨不能取消。管理員取消走 `/api/admin/orders/{id}/cancel`，前台路由的擁有權檢查不加「或是管理員」；`TryCancelAsync` 綁定 userId，要另一條路徑；`OrderErrors.AlreadyCancelled` 改成依狀態回不同訊息。這一支會符合「DDD 分層拆成多專案」的觸發條件，先決定拆分要在它之前還是之後 |
 | 第三方登入（Google、LINE） | 練習題（2026-11-11 記錄）；接在 Email 驗證之後：「同一個 Email 已用密碼註冊過」的帳號合併，要先確認 Email 屬於本人。後端要有 OAuth callback 端點、`users` 加提供者與外部 ID 欄位（Migration）；按鈕必須用 Google 與 LINE 官方的素材與配色。先決定提供者、帳號合併規則、只用第三方登入的帳號要不要能設定密碼 |
 | ~~前端 ESLint＋Prettier（門檻錯誤 0，CI 與 pre-push 同步）~~ | 已實施（2026-11-12）：`flat/recommended`＋typescript-eslint `recommended`＋Prettier，錯誤與警告 0，CI 與 pre-push 一起阻擋；前端檔案強制 LF。理由見上方「為什麼前端 ESLint＋Prettier 的門檻也是 0」。原本預期要開的 unplugin-auto-import `eslintrc` 選項，實測不需要 |

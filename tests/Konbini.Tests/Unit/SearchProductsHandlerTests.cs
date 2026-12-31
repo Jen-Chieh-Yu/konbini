@@ -126,5 +126,12 @@ public class SearchProductsHandlerTests
 
         public Task RestockAsync(int id, int quantity, int? modifiedBy, CancellationToken ct)
             => throw new NotSupportedException();
+
+        public Task<AdminProductDto?> GetAdminByIdAsync(int id, CancellationToken ct) => throw new NotSupportedException();
+
+        public Task<Product?> GetForUpdateAsync(int id, CancellationToken ct) => throw new NotSupportedException();
+
+        public Task<bool> TryAdjustStockAsync(int id, int delta, int modifiedBy, CancellationToken ct)
+            => throw new NotSupportedException();
     }
 }
