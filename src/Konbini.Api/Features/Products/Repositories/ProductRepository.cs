@@ -7,7 +7,8 @@ using Microsoft.EntityFrameworkCore;
 namespace Konbini.Api.Features.Products.Repositories;
 
 /// <summary>下單計價與檢查庫存用的商品快照投影，不把 entity 外洩到其他 feature。</summary>
-public record ProductSnapshot(int Id, string Name, int Price, string? ImageUrl, int Stock);
+/// <param name="IsDiscontinued">停售：已下架或已軟刪除。下單時回 409「已停售」並列品名。</param>
+public record ProductSnapshot(int Id, string Name, int Price, string? ImageUrl, int Stock, bool IsDiscontinued);
 
 public interface IProductRepository : IRepository
 {
@@ -23,25 +24,42 @@ public interface IProductRepository : IRepository
     /// <summary>多關鍵字 OR 搜尋，任一命中即符合。</summary>
     Task<PagedResult<ProductDto>> SearchAsync(string[] keywords, PageRequest paging, CancellationToken ct);
 
-    /// <summary>後台的商品一覽，依 Id 排序；已軟刪除的商品不列出。</summary>
+    /// <summary>後台的商品一覽，依 Id 排序；下架的商品也列出，已軟刪除的不列出。</summary>
     Task<PagedResult<AdminProductDto>> GetAdminListAsync(PageRequest paging, CancellationToken ct);
 
-    /// <summary>依 Id 取商品快照（下單計價、檢查庫存用）；查無的 Id 不在結果內。</summary>
+    /// <summary>後台的單一商品（調整庫存後回傳最新的那一列）；下架的也查得到，已軟刪除的回 null。</summary>
+    Task<AdminProductDto?> GetAdminByIdAsync(int id, CancellationToken ct);
+
+    /// <summary>取出要修改的商品（追蹤中，改完由 IUnitOfWork 存檔）；下架的也查得到，已軟刪除的回 null。</summary>
+    Task<Product?> GetForUpdateAsync(int id, CancellationToken ct);
+
+    /// <summary>
+    /// 依 Id 取商品快照（下單計價、檢查庫存用）。下架與已軟刪除的也回傳（<see cref="ProductSnapshot.IsDiscontinued"/>），
+    /// 訊息才列得出品名；從來不存在的 Id 不在結果內。
+    /// </summary>
     Task<Dictionary<int, ProductSnapshot>> GetSnapshotsAsync(IReadOnlyCollection<int> ids, CancellationToken ct);
 
     /// <summary>
-    /// 庫存足夠時扣掉並回 true；不夠、商品不存在或已軟刪除時不改資料，回 false。
+    /// 庫存足夠時扣掉並回 true；不夠、商品不存在、已下架或已軟刪除時不改資料，回 false。
     /// 立即執行（ExecuteUpdate），不等 SaveChanges：要和訂單一起成立時，呼叫端先開 IUnitOfWork 的交易。
     /// </summary>
     /// <param name="modifiedBy">異動者的使用者 Id；ExecuteUpdate 不經過 AuditInterceptor，要自己傳。</param>
     Task<bool> TryDeductStockAsync(int id, int quantity, int? modifiedBy, CancellationToken ct);
 
     /// <summary>
-    /// 把件數加回庫存（取消訂單）。已軟刪除的商品也加回去：庫存是實際收回的貨，商品之後恢復上架時件數才正確。
+    /// 把件數加回庫存（取消訂單）。已下架、已軟刪除的商品也加回去：庫存是實際收回的貨，商品之後恢復上架時件數才正確。
+    /// 不受 <see cref="Product.MaxStock"/> 限制。
     /// 立即執行（ExecuteUpdate）：要和訂單狀態一起成立時，呼叫端先開 IUnitOfWork 的交易。
     /// </summary>
     /// <param name="modifiedBy">異動者的使用者 Id；ExecuteUpdate 不經過 AuditInterceptor，要自己傳。</param>
     Task RestockAsync(int id, int quantity, int? modifiedBy, CancellationToken ct);
+
+    /// <summary>
+    /// 後台調整庫存：調整後的件數在 0 到 <see cref="Product.MaxStock"/> 之間時增減並回 true；
+    /// 超出範圍、商品不存在或已軟刪除時不改資料，回 false。下架的商品也能調整。立即執行（ExecuteUpdate）。
+    /// </summary>
+    /// <param name="modifiedBy">異動者的使用者 Id；ExecuteUpdate 不經過 AuditInterceptor，要自己傳。</param>
+    Task<bool> TryAdjustStockAsync(int id, int delta, int modifiedBy, CancellationToken ct);
 }
 
 public sealed class ProductRepository(AppDbContext db) : IProductRepository
@@ -51,12 +69,18 @@ public sealed class ProductRepository(AppDbContext db) : IProductRepository
     private static readonly Expression<Func<Product, ProductDto>> ToDto =
         p => new ProductDto(p.Id, p.Type, p.Name, p.Price, p.ImageUrl, p.Stock);
 
+    private static readonly Expression<Func<Product, AdminProductDto>> ToAdminDto =
+        p => new AdminProductDto(p.Id, p.Type, p.Name, p.Price, p.Stock, p.IsListed, p.ModifiedOn);
+
+    /// <summary>後台用：略過「只留上架中」，已軟刪除的仍然排除。</summary>
+    private IQueryable<Product> IncludingUnlisted => db.Products.IgnoreQueryFilters([Product.ListedFilter]);
+
     public async Task<PagedResult<ProductDto>> GetListAsync(
         int type, IReadOnlyCollection<int> ids, PageRequest paging, CancellationToken ct)
     {
         var query = db.Products.AsNoTracking().Where(p => type == 0 || p.Type == type);
         // 沒給 Id 時不加條件，SQL 裡才不會多出一段永遠成立的 ANY(@ids)；
-        // 軟刪除的商品由 HasQueryFilter 排除，和查不到的 Id 一樣不在結果內
+        // 下架與軟刪除的商品由 query filter 排除，和查不到的 Id 一樣不在結果內（購物車校正標成「已下架」）
         if (ids.Count > 0)
         {
             query = query.Where(p => ids.Contains(p.Id));
@@ -75,10 +99,19 @@ public sealed class ProductRepository(AppDbContext db) : IProductRepository
             .FirstOrDefaultAsync(ct);
 
     public async Task<PagedResult<AdminProductDto>> GetAdminListAsync(PageRequest paging, CancellationToken ct)
-        => await db.Products.AsNoTracking()
+        => await IncludingUnlisted.AsNoTracking()
             .OrderBy(p => p.Id)
-            .Select(p => new AdminProductDto(p.Id, p.Type, p.Name, p.Price, p.Stock, p.ModifiedOn))
+            .Select(ToAdminDto)
             .ToPagedResultAsync(paging, ct);
+
+    public async Task<AdminProductDto?> GetAdminByIdAsync(int id, CancellationToken ct)
+        => await IncludingUnlisted.AsNoTracking()
+            .Where(p => p.Id == id)
+            .Select(ToAdminDto)
+            .FirstOrDefaultAsync(ct);
+
+    public async Task<Product?> GetForUpdateAsync(int id, CancellationToken ct)
+        => await IncludingUnlisted.FirstOrDefaultAsync(p => p.Id == id, ct);
 
     public async Task<List<ProductDto>> GetRelatedAsync(int type, int excludeId, CancellationToken ct)
         => await db.Products.AsNoTracking()
@@ -115,14 +148,16 @@ public sealed class ProductRepository(AppDbContext db) : IProductRepository
             .Replace("%", LikeEscape + "%")
             .Replace("_", LikeEscape + "_");
 
+    // 兩個 filter 都略過：停售（下架、軟刪除）的商品也要讀得到品名，由呼叫端依 IsDiscontinued 回 409
     public async Task<Dictionary<int, ProductSnapshot>> GetSnapshotsAsync(IReadOnlyCollection<int> ids, CancellationToken ct)
-        => await db.Products.AsNoTracking()
+        => await db.Products.IgnoreQueryFilters().AsNoTracking()
             .Where(p => ids.Contains(p.Id))
-            .Select(p => new ProductSnapshot(p.Id, p.Name, p.Price, p.ImageUrl, p.Stock))
+            .Select(p => new ProductSnapshot(
+                p.Id, p.Name, p.Price, p.ImageUrl, p.Stock, !p.IsListed || p.Status == EntityStatus.Deleted))
             .ToDictionaryAsync(p => p.Id, ct);
 
     // 條件式 UPDATE：「夠不夠」和「扣掉」在同一個陳述式裡由資料庫判斷（UPDATE … WHERE stock >= @quantity），
-    // 兩筆訂單同時扣同一項商品也不會超賣。HasQueryFilter 對 ExecuteUpdate 一樣生效，軟刪除的商品扣不到
+    // 兩筆訂單同時扣同一項商品也不會超賣。query filter 對 ExecuteUpdate 一樣生效，下架與軟刪除的商品扣不到
     public async Task<bool> TryDeductStockAsync(int id, int quantity, int? modifiedBy, CancellationToken ct)
     {
         var now = DateTime.UtcNow;
@@ -144,5 +179,19 @@ public sealed class ProductRepository(AppDbContext db) : IProductRepository
                 .SetProperty(p => p.Stock, p => p.Stock + quantity)
                 .SetProperty(p => p.ModifiedOn, now)
                 .SetProperty(p => p.ModifiedBy, modifiedBy), ct);
+    }
+
+    // 用增減量，不用「設定成 N 件」：讀出 10 件要設成 8 件時，中間被買走的那件會被蓋掉。
+    // 範圍檢查寫在 WHERE，和同時間的下單由資料庫排隊判斷，調整後不會小於 0 或超過上限
+    public async Task<bool> TryAdjustStockAsync(int id, int delta, int modifiedBy, CancellationToken ct)
+    {
+        var now = DateTime.UtcNow;
+        var affected = await IncludingUnlisted
+            .Where(p => p.Id == id && p.Stock + delta >= 0 && p.Stock + delta <= Product.MaxStock)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(p => p.Stock, p => p.Stock + delta)
+                .SetProperty(p => p.ModifiedOn, now)
+                .SetProperty(p => p.ModifiedBy, modifiedBy), ct);
+        return affected == 1;
     }
 }

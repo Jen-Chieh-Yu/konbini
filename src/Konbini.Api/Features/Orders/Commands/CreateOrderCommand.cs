@@ -16,7 +16,7 @@ public record CreateOrderResponse(int Id);
 /// <summary>
 /// 建立訂單。購物車狀態在前端（Pinia），這裡收到的是商品 Id 與數量；
 /// 單價、小計、運費一律以資料庫現價重新計算——金額裁決權在後端。
-/// 庫存也由後端判斷：扣庫存與建立訂單在同一個交易內，任何一項扣不到，整筆訂單不成立。
+/// 庫存與是否停售也由後端判斷：扣庫存與建立訂單在同一個交易內，任何一項扣不到，整筆訂單不成立。
 /// </summary>
 public class CreateOrderHandler(
     IOrderRepository orders,
@@ -111,6 +111,13 @@ public class CreateOrderHandler(
             return OrderErrors.ProductsNotFound(missing);
         }
 
+        // 停售（下架、已刪除）先於庫存檢查：不管數量多少都要移除；依送來的順序列品名
+        var discontinued = productIds.Select(id => snapshots[id]).Where(p => p.IsDiscontinued).ToList();
+        if (discontinued.Count > 0)
+        {
+            return OrderErrors.Discontinued(discontinued);
+        }
+
         // 同一個商品分多筆送來時合併；保持送來的順序，明細 Id 也依這個順序
         var lines = request.Items!
             .GroupBy(i => i.ProductId)
@@ -172,11 +179,18 @@ public class CreateOrderHandler(
 
         if (failedIds.Count > 0)
         {
-            // 不 Commit，離開時回滾。重新讀一次，訊息才是現在剩下的件數；這段時間被刪除的商品回「不存在」
+            // 不 Commit，離開時回滾。重新讀一次，訊息才是現在的狀態：這段時間被下架或刪除的回「已停售」，
+            // 其他的回剩下的件數。快照連已刪除的商品也讀得到，讀不到只會是資料列真的不見了（沒有這種功能，保險起見）
             var latest = await products.GetSnapshotsAsync(failedIds, ct);
-            var deleted = failedIds.Where(id => !latest.ContainsKey(id)).ToList();
-            return deleted.Count > 0
-                ? OrderErrors.ProductsNotFound(deleted)
+            var gone = failedIds.Where(id => !latest.ContainsKey(id)).ToList();
+            if (gone.Count > 0)
+            {
+                return OrderErrors.ProductsNotFound(gone);
+            }
+
+            var nowDiscontinued = failedIds.Select(id => latest[id]).Where(p => p.IsDiscontinued).ToList();
+            return nowDiscontinued.Count > 0
+                ? OrderErrors.Discontinued(nowDiscontinued)
                 : OrderErrors.InsufficientStock(failedIds.Select(id => latest[id]));
         }
 

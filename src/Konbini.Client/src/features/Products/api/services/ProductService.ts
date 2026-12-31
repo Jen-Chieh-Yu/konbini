@@ -3,7 +3,12 @@ import { isAxiosError } from 'axios'
 import instance from '@shared/api/axios'
 
 import { ProductApi } from '../constants/ApiEndpoints'
-import type { AdminProductDTO, ProductDTO, ProductDetailDTO } from '../interfaces/ProductDTO'
+import type {
+  AdjustStockRequestDTO,
+  AdminProductDTO,
+  ProductDTO,
+  ProductDetailDTO,
+} from '../interfaces/ProductDTO'
 import type { PagedResult } from '@shared/api/interfaces/PagedResult'
 
 // 與後端 PageRequest.MaxPageSize 對齊：依 Id 取商品時一次取完，不翻頁
@@ -46,5 +51,21 @@ export const ProductService = {
       params: { page },
     })
     return res.data
+  },
+
+  // 後台調整庫存；成功時回傳調整後的那一列。400（數量不對）、404、409（調整後超出 0–999）照樣丟出，由畫面顯示後端的訊息
+  adjustStock: async (id: number, delta: number): Promise<AdminProductDTO> => {
+    const body: AdjustStockRequestDTO = { delta }
+    const res = await instance.post<AdminProductDTO>(ProductApi.adminStockAdjustments(id), body)
+    return res.data
+  },
+
+  // 後台上架（PUT）、下架（DELETE）；成功時沒有內容（204），重複送出結果相同
+  setListing: async (id: number, listed: boolean): Promise<void> => {
+    if (listed) {
+      await instance.put(ProductApi.adminListing(id))
+    } else {
+      await instance.delete(ProductApi.adminListing(id))
+    }
   },
 }

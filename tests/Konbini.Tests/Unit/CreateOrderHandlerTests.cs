@@ -222,6 +222,57 @@ public class CreateOrderHandlerTests
     }
 
     [Fact]
+    public async Task DiscontinuedProduct_ReturnsConflictWithName_WithoutSaving()
+    {
+        var uow = new FakeUnitOfWork();
+        var products = new FakeProductRepository(new() { [1] = 10, [2] = 10, [3] = 10 });
+        products.Discontinued.UnionWith([3, 1]);   // 下架或已刪除
+        var request = ValidRequest() with
+        {
+            Items = [new CreateOrderItemDto(3, 1), new CreateOrderItemDto(2, 1), new CreateOrderItemDto(1, 1)],
+        };
+
+        var result = await Handle(request, uow, products: products);
+
+        // 列品名、依送來的順序；不是 400「不存在」
+        Assert.Equal(ErrorType.Conflict, result.Error?.Type);
+        Assert.Equal("下列商品已停售：商品3、商品1", result.Error!.Errors["items"]);
+        Assert.Empty(products.Deducted);
+        Assert.Equal(0, uow.SaveCount);
+    }
+
+    [Fact]
+    public async Task DiscontinuedAndStockShort_ReturnsDiscontinuedFirst()
+    {
+        var uow = new FakeUnitOfWork();
+        var products = new FakeProductRepository(new() { [1] = 10, [2] = 0 });
+        products.Discontinued.Add(1);
+        var request = ValidRequest() with
+        {
+            Items = [new CreateOrderItemDto(1, 1), new CreateOrderItemDto(2, 1)],
+        };
+
+        var result = await Handle(request, uow, products: products);
+
+        Assert.Equal("下列商品已停售：商品1", result.Error!.Errors["items"]);
+    }
+
+    [Fact]
+    public async Task DiscontinuedMeanwhile_ReturnsDiscontinued_WithoutCommitting()
+    {
+        var uow = new FakeUnitOfWork();
+        var products = new FakeProductRepository(new() { [ProductId] = 5 });
+        products.DiscontinuedMeanwhile.Add(ProductId);   // 讀出時還在賣，扣的時候已被下架
+
+        var result = await Handle(ValidRequest(), uow, products: products);
+
+        Assert.Equal(ErrorType.Conflict, result.Error?.Type);
+        Assert.Equal("下列商品已停售：商品1", result.Error!.Errors["items"]);
+        Assert.Equal(0, uow.SaveCount);
+        Assert.False(uow.Committed);
+    }
+
+    [Fact]
     public async Task StockShort_ReturnsConflictWithRemaining_WithoutSaving()
     {
         var uow = new FakeUnitOfWork();
@@ -390,9 +441,15 @@ public class CreateOrderHandlerTests
         /// <summary>模擬「讀出庫存之後被別人買光」：這些商品在扣庫存時才變成 0。</summary>
         public HashSet<int> SoldOutMeanwhile { get; } = [];
 
+        /// <summary>已停售（下架或已刪除）的商品：快照讀得到，扣庫存扣不到。</summary>
+        public HashSet<int> Discontinued { get; } = [];
+
+        /// <summary>模擬「讀出之後被下架」：這些商品在扣庫存時才變成停售。</summary>
+        public HashSet<int> DiscontinuedMeanwhile { get; } = [];
+
         public Task<Dictionary<int, ProductSnapshot>> GetSnapshotsAsync(IReadOnlyCollection<int> ids, CancellationToken ct) =>
             Task.FromResult(ids.Where(_stocks.ContainsKey)
-                .ToDictionary(id => id, id => new ProductSnapshot(id, $"商品{id}", 100, null, _stocks[id])));
+                .ToDictionary(id => id, id => new ProductSnapshot(id, $"商品{id}", 100, null, _stocks[id], Discontinued.Contains(id))));
 
         public Task<bool> TryDeductStockAsync(int id, int quantity, int? modifiedBy, CancellationToken ct)
         {
@@ -400,7 +457,11 @@ public class CreateOrderHandlerTests
             {
                 _stocks[id] = 0;
             }
-            if (!_stocks.TryGetValue(id, out var stock) || stock < quantity)
+            if (DiscontinuedMeanwhile.Contains(id))
+            {
+                Discontinued.Add(id);
+            }
+            if (Discontinued.Contains(id) || !_stocks.TryGetValue(id, out var stock) || stock < quantity)
             {
                 return Task.FromResult(false);
             }
@@ -415,6 +476,9 @@ public class CreateOrderHandlerTests
         public Task<List<ProductDto>> GetRelatedAsync(int type, int excludeId, CancellationToken ct) => throw new NotSupportedException();
         public Task<PagedResult<ProductDto>> SearchAsync(string[] keywords, PageRequest paging, CancellationToken ct) => throw new NotSupportedException();
         public Task RestockAsync(int id, int quantity, int? modifiedBy, CancellationToken ct) => throw new NotSupportedException();
+        public Task<AdminProductDto?> GetAdminByIdAsync(int id, CancellationToken ct) => throw new NotSupportedException();
+        public Task<Product?> GetForUpdateAsync(int id, CancellationToken ct) => throw new NotSupportedException();
+        public Task<bool> TryAdjustStockAsync(int id, int delta, int modifiedBy, CancellationToken ct) => throw new NotSupportedException();
     }
 
     private sealed class FakeAddressRepository : IAddressRepository
