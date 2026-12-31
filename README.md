@@ -61,7 +61,9 @@ Konbini/
 ├── .githooks/pre-push            # 推送前跑 workflow 檢查、後端測試、Migration 檢查與前端 lint、排版、型別檢查
 ├── .github/
 │   ├── scripts/release-info.sh   # 打包時決定版號（格式檢查、標籤須在 main 上）
+│   ├── scripts/scan-vulnerabilities.sh # 掃描 NuGet、npm 套件弱點，有弱點時失敗
 │   ├── workflows/ci.yml          # CI：後端、前端、Docker，v* 標籤打包映像
+│   ├── workflows/vulnerability-scan.yml # 每週套件弱點掃描
 │   └── pull_request_template.md  # Pull Request description 範本
 ├── docker/postgres/init/         # postgres 首次初始化腳本：建立應用程式帳號與資料庫
 ├── docs/
@@ -621,9 +623,26 @@ npm run format         # Prettier：直接改成正確的排版
 |---|---|
 | 合併前試跑打包（改了 ci.yml、Dockerfile、compose） | 勾選「測試打包」即可在分支上跑完整打包與冒煙測試；在分支上打 `v*` 標籤會跟正式版號混在一起 |
 | 重新驗證某個發行版 | 選 `v*` 標籤執行即可重跑打包與冒煙測試，不必刪標籤重推——那會改動歷史；Release 已存在時不會重建 |
-| 確認弱點掃描的「現在」結果 | `dotnet list package --vulnerable` 與 `npm audit` 的結果取決於外部弱點資料庫，同一份 commit 過幾週可能就不同 |
+| 確認弱點掃描的「現在」結果 | 結果取決於外部弱點資料庫，同一份 commit 過幾週可能就不同；手動執行「套件弱點掃描」，不用跑整個 CI |
 | 純 `*.md` 推送被 paths-ignore 跳過後，想確認 main 仍是綠的 | 不必為此造一個空 commit |
 | 驗證環境本身（.NET SDK 小版本、base image、registry 行為變動） | 「上週還會過的同一份 commit」今天可能壞掉 |
+
+#### 每週套件弱點掃描
+
+`.github/workflows/vulnerability-scan.yml` 每週一 09:17（台北時間）掃描一次，也可以在 Actions 頁面手動執行。
+NuGet 有任何等級的弱點、npm 有 High 以上的弱點，或掃描沒有完成時，job 會失敗，GitHub 寄信通知；明細在該次執行的 Summary。
+
+- **收信設定**在 GitHub 帳號的 **Notification settings**（不在 repo 裡）：**Default notifications email** 選信箱，
+  **System → Actions** 選 **Email** 與 **Only notify for failed workflows**。
+- **測試收信**：手動執行時勾選 **測試寄信**，會故意失敗一次。手動執行的信寄給按下執行的人，排程的信寄給最後修改 cron 的人。
+- **60 天沒有活動**時，GitHub 會自動停用公開 repo 的排程：Actions → 左欄「套件弱點掃描」→ **Enable workflow**。
+  之後的信改寄給重新啟用的人。
+- **本機執行**（Git Bash，在 repo 根目錄）：
+
+```bash
+bash .github/scripts/scan-vulnerabilities.sh nuget src/Konbini.Api tests/Konbini.Tests
+bash .github/scripts/scan-vulnerabilities.sh npm src/Konbini.Client
+```
 
 ### Pull Request 流程
 
